@@ -1,0 +1,337 @@
+import React, { useState } from 'react';
+import axios from 'axios';
+import './App.css';
+
+function App() {
+    const [text, setText] = useState('');
+    const [file, setFile] = useState(null);
+    const [loading, setLoading] = useState(false);
+    const [results, setResults] = useState(null);
+    const [error, setError] = useState('');
+    const [activeTab, setActiveTab] = useState('text');
+    const [safeText, setSafeText] = useState(null);
+    const [generatingSafe, setGeneratingSafe] = useState(false);
+
+    const handleTextChange = (e) => {
+        setText(e.target.value);
+        setError('');
+    };
+
+    const handleFileChange = (e) => {
+        const selectedFile = e.target.files[0];
+        if (selectedFile) {
+            const fileExtension = selectedFile.name.split('.').pop().toLowerCase();
+            if (['txt', 'doc', 'docx'].includes(fileExtension)) {
+                setFile(selectedFile);
+                setError('');
+            } else {
+                setError('Please select a .txt, .doc, or .docx file');
+                setFile(null);
+            }
+        }
+    };
+
+    const analyzeText = async () => {
+        if (!text.trim()) {
+            setError('Please enter some text to analyze');
+            return;
+        }
+
+        setLoading(true);
+        setError('');
+        setResults(null);
+
+        try {
+            const response = await axios.post('http://localhost:5006/api/analyze', {
+                text: text
+            });
+            setResults(response.data);
+        } catch (err) {
+            setError(err.response?.data?.error || 'Failed to analyze text');
+        } finally {
+            setLoading(false);
+        }
+    };
+
+    const analyzeFile = async () => {
+        if (!file) {
+            setError('Please select a file to analyze');
+            return;
+        }
+
+        setLoading(true);
+        setError('');
+        setResults(null);
+
+        const formData = new FormData();
+        formData.append('file', file);
+
+        try {
+            const response = await axios.post('http://localhost:5006/api/analyze-file', formData, {
+                headers: {
+                    'Content-Type': 'multipart/form-data'
+                }
+            });
+            setResults(response.data);
+        } catch (err) {
+            setError(err.response?.data?.error || 'Failed to analyze file');
+        } finally {
+            setLoading(false);
+        }
+    };
+
+    const generateSafeVersion = async () => {
+        if (!text.trim() && !results?.text_preview) {
+            setError('No text available to generate safe version');
+            return;
+        }
+
+        const textToConvert = text.trim() || results?.text_preview;
+        setGeneratingSafe(true);
+        setError('');
+
+        try {
+            const response = await axios.post('http://localhost:5006/api/generate-safe', {
+                text: textToConvert
+            });
+            setSafeText(response.data.safe_text);
+        } catch (err) {
+            setError(err.response?.data?.error || 'Failed to generate safe version');
+        } finally {
+            setGeneratingSafe(false);
+        }
+    };
+
+    const clearAll = () => {
+        setText('');
+        setFile(null);
+        setResults(null);
+        setError('');
+        setSafeText(null);
+    };
+
+    return (
+        <div className="App">
+            <div className="container">
+                <header className="header">
+                    <h1>🔍 Sentiment Analysis</h1>
+                    <p>Detect toxic content in text using AI</p>
+                </header>
+
+                <div className="tabs">
+                    <button
+                        className={`tab ${activeTab === 'text' ? 'active' : ''}`}
+                        onClick={() => setActiveTab('text')}
+                    >
+                        Text Input
+                    </button>
+                    <button
+                        className={`tab ${activeTab === 'file' ? 'active' : ''}`}
+                        onClick={() => setActiveTab('file')}
+                    >
+                        File Upload
+                    </button>
+                </div>
+
+                <div className="input-section">
+                    {activeTab === 'text' ? (
+                        <div className="text-input-container">
+                            <textarea
+                                className="text-input"
+                                placeholder="Enter text to analyze for toxic content..."
+                                value={text}
+                                onChange={handleTextChange}
+                                rows={8}
+                            />
+                            <div className="button-group">
+                                <button
+                                    className="btn btn-primary"
+                                    onClick={analyzeText}
+                                    disabled={loading}
+                                >
+                                    {loading ? 'Analyzing...' : 'Analyze Text'}
+                                </button>
+                                <button
+                                    className="btn btn-secondary"
+                                    onClick={clearAll}
+                                    disabled={loading}
+                                >
+                                    Clear
+                                </button>
+                            </div>
+                        </div>
+                    ) : (
+                        <div className="file-input-container">
+                            <div className="file-upload">
+                                <input
+                                    type="file"
+                                    id="file-input"
+                                    accept=".txt,.doc,.docx"
+                                    onChange={handleFileChange}
+                                    className="file-input-hidden"
+                                />
+                                <label htmlFor="file-input" className="file-label">
+                                    <span className="file-icon">📁</span>
+                                    <span>{file ? file.name : 'Choose a file (.txt, .doc, .docx)'}</span>
+                                </label>
+                            </div>
+                            <div className="button-group">
+                                <button
+                                    className="btn btn-primary"
+                                    onClick={analyzeFile}
+                                    disabled={loading}
+                                >
+                                    {loading ? 'Analyzing...' : 'Analyze File'}
+                                </button>
+                                <button
+                                    className="btn btn-secondary"
+                                    onClick={clearAll}
+                                    disabled={loading}
+                                >
+                                    Clear
+                                </button>
+                            </div>
+                        </div>
+                    )}
+                </div>
+
+                {error && (
+                    <div className="error-message">
+                        ⚠️ {error}
+                    </div>
+                )}
+
+                {results && (
+                    <div className="results-section">
+                        <div className="overall-status">
+                            <h2>Overall Analysis</h2>
+                            <div className={`status-badge ${results.overall_toxic ? 'toxic' : 'safe'}`}>
+                                {results.overall_toxic ? '⚠️ Toxic Content Detected' : '✅ Content appears safe'}
+                            </div>
+                            {results.filename && (
+                                <p className="filename">File: {results.filename}</p>
+                            )}
+                            {results.total_sentences && (
+                                <p className="stats">
+                                    {results.toxic_sentence_count} toxic sentences out of {results.total_sentences} total
+                                </p>
+                            )}
+                        </div>
+
+                        {results.toxic_sentences && results.toxic_sentences.length > 0 && (
+                            <div className="result-card">
+                                <h3>🚨 Toxic Sentences ({results.toxic_sentences.length})</h3>
+                                <div className="list-container">
+                                    {results.toxic_sentences.map((item, index) => (
+                                        <div key={index} className="list-item sentence-item">
+                                            <div className="item-content">
+                                                <span className="item-number">{index + 1}</span>
+                                                <span className="item-text">{item.text}</span>
+                                            </div>
+                                            <span className="toxicity-score">
+                                                {(item.score * 100).toFixed(1)}% toxic
+                                            </span>
+                                        </div>
+                                    ))}
+                                </div>
+                            </div>
+                        )}
+
+                        {results.toxic_words && results.toxic_words.length > 0 && (
+                            <div className="result-card">
+                                <h3>⚠️ Toxic Words ({results.toxic_words.length})</h3>
+                                <div className="list-container">
+                                    {results.toxic_words.map((item, index) => (
+                                        <div key={index} className="list-item word-item">
+                                            <span className="word-badge">{item.word}</span>
+                                            <span className="word-count">
+                                                appears {item.count} time{item.count > 1 ? 's' : ''}
+                                            </span>
+                                        </div>
+                                    ))}
+                                </div>
+                            </div>
+                        )}
+
+                        {results.analysis && (
+                            <div className="result-card">
+                                <h3>📊 Detailed Classification</h3>
+                                <div className="analysis-grid">
+                                    {results.analysis.map((item, index) => (
+                                        <div key={index} className="analysis-item">
+                                            <span className="label-name">{item.label}</span>
+                                            <div className="progress-bar">
+                                                <div
+                                                    className="progress-fill"
+                                                    style={{ width: `${item.score * 100}%` }}
+                                                ></div>
+                                            </div>
+                                            <span className="score-value">{(item.score * 100).toFixed(1)}%</span>
+                                        </div>
+                                    ))}
+                                </div>
+                            </div>
+                        )}
+
+                        {results.text_preview && (
+                            <div className="result-card">
+                                <h3>📄 Text Preview</h3>
+                                <div className="text-preview">
+                                    {results.text_preview}
+                                </div>
+                            </div>
+                        )}
+
+                        {results.overall_toxic && (
+                            <div className="safe-version-section">
+                                <button
+                                    className="btn btn-generate-safe"
+                                    onClick={generateSafeVersion}
+                                    disabled={generatingSafe}
+                                >
+                                    {generatingSafe ? '✨ Generating Safe Version...' : '✨ Generate Safe Version with AI'}
+                                </button>
+                            </div>
+                        )}
+
+                        {safeText && (
+                            <div className="result-card safe-text-card">
+                                <h3>✅ Safe Version (AI Generated)</h3>
+                                <div className="safe-text-content">
+                                    <div className="comparison-container">
+                                        <div className="text-box original-box">
+                                            <h4>Original Text</h4>
+                                            <div className="text-content">
+                                                {text || results?.text_preview}
+                                            </div>
+                                        </div>
+                                        <div className="arrow-container">
+                                            <span className="arrow">→</span>
+                                        </div>
+                                        <div className="text-box safe-box">
+                                            <h4>Safe Version</h4>
+                                            <div className="text-content">
+                                                {safeText}
+                                            </div>
+                                        </div>
+                                    </div>
+                                    <button
+                                        className="btn btn-copy"
+                                        onClick={() => {
+                                            navigator.clipboard.writeText(safeText);
+                                            alert('Safe text copied to clipboard!');
+                                        }}
+                                    >
+                                        📋 Copy Safe Text
+                                    </button>
+                                </div>
+                            </div>
+                        )}
+                    </div>
+                )}
+            </div>
+        </div>
+    );
+}
+
+export default App;
